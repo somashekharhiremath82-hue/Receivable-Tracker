@@ -1,0 +1,615 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>Receivable Enterprise</title>
+
+<link rel="manifest" href="manifest.json">
+
+<link rel="stylesheet"
+href="https://cdn.jsdelivr.net/npm/gridjs/dist/theme/mermaid.min.css"/>
+
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/gridjs/dist/gridjs.umd.js"></script>
+
+<style>
+
+body{
+font-family:'Inter',sans-serif;
+margin:0;
+background:#f5f7fb;
+color:#1e293b;
+}
+
+.sidebar{
+position:fixed;
+width:240px;
+height:100vh;
+background:white;
+border-right:1px solid #e2e8f0;
+padding:20px;
+}
+
+.sidebar h2{
+color:#2563eb;
+}
+
+.sidebar button{
+width:100%;
+padding:14px;
+margin:8px 0;
+border:none;
+border-radius:12px;
+background:#eef4ff;
+cursor:pointer;
+font-weight:600;
+}
+
+.main{
+margin-left:260px;
+padding:25px;
+}
+
+.card{
+background:white;
+padding:20px;
+border-radius:18px;
+box-shadow:0 4px 18px rgba(0,0,0,.05);
+margin-bottom:20px;
+}
+
+.grid{
+display:grid;
+grid-template-columns:repeat(auto-fit,minmax(220px,1fr));
+gap:20px;
+}
+
+.stat{
+font-size:28px;
+font-weight:700;
+margin-top:10px;
+}
+
+input,select,textarea{
+width:100%;
+padding:14px;
+margin-top:10px;
+border-radius:12px;
+border:1px solid #dbe3ef;
+font-family:'Inter';
+box-sizing:border-box;
+}
+
+button.action{
+background:#2563eb;
+color:white;
+padding:14px;
+border:none;
+border-radius:12px;
+margin-top:15px;
+cursor:pointer;
+font-weight:600;
+}
+
+.table-btn{
+background:#2563eb;
+color:white;
+border:none;
+padding:8px 12px;
+border-radius:8px;
+cursor:pointer;
+}
+
+canvas{
+max-height:320px;
+}
+
+@media(max-width:900px){
+
+.sidebar{
+position:relative;
+width:100%;
+height:auto;
+}
+
+.main{
+margin-left:0;
+}
+
+}
+
+</style>
+</head>
+
+<body>
+
+<div class="sidebar">
+
+<h2>Receivable ERP</h2>
+
+<button onclick="showPage('dashboard')">Dashboard</button>
+
+<button onclick="showPage('entry')">New Entry</button>
+
+<button onclick="showPage('tableview');loadAll();">
+Table View
+</button>
+
+<button onclick="exportBackup()">
+Export Backup
+</button>
+
+<label style="display:block;margin-top:10px;">
+<input type="file" id="restoreFile"
+style="display:none"
+onchange="importBackup(event)">
+
+<span style="
+display:block;
+padding:14px;
+margin:8px 0;
+border-radius:12px;
+background:#eef4ff;
+font-weight:600;
+text-align:center;
+cursor:pointer;
+">
+Restore Backup
+</span>
+
+</label>
+
+</div>
+
+<div class="main">
+
+<section id="dashboard">
+
+<div class="grid">
+
+<div class="card">
+<h3>Total Receivable</h3>
+<div class="stat" id="totalReceivable">0</div>
+</div>
+
+<div class="card">
+<h3>Outstanding</h3>
+<div class="stat" id="outstanding">0</div>
+</div>
+
+<div class="card">
+<h3>Settled</h3>
+<div class="stat" id="settled">0</div>
+</div>
+
+</div>
+
+<div class="card">
+<h3>Collection Analytics</h3>
+<canvas id="chart"></canvas>
+</div>
+
+</section>
+
+<section id="entry" style="display:none">
+
+<div class="card">
+
+<h2>Create Entry</h2>
+
+<form id="entryForm">
+
+<select id="type">
+<option>Invoice</option>
+<option>Contract</option>
+<option>Reimbursement</option>
+</select>
+
+<input id="refNo" placeholder="Reference Number" required>
+
+<input id="name" placeholder="Party Name" required>
+
+<input id="amount" type="number" placeholder="Amount" required>
+
+<input id="received" type="number" placeholder="Received Amount" value="0">
+
+<input id="dueDate" type="date">
+
+<input id="utr" placeholder="UTR Number">
+
+<input id="attachment" type="file">
+
+<textarea id="comments" placeholder="Comments"></textarea>
+
+<button class="action" type="submit">
+Save Entry
+</button>
+
+</form>
+
+</div>
+
+</section>
+
+<section id="tableview" style="display:none">
+
+<div class="card">
+
+<h2>Professional Table View</h2>
+
+<div id="table"></div>
+
+</div>
+
+</section>
+
+</div>
+
+<script>
+
+let db;
+
+const request = indexedDB.open('EnterpriseDB',1);
+
+request.onupgradeneeded = function(e){
+
+db = e.target.result;
+
+if(!db.objectStoreNames.contains('entries')){
+
+db.createObjectStore('entries',{
+keyPath:'id',
+autoIncrement:true
+});
+
+}
+
+};
+
+request.onsuccess = function(e){
+
+db = e.target.result;
+
+loadAll();
+
+};
+
+function addEntry(data){
+
+const tx = db.transaction('entries','readwrite');
+
+tx.objectStore('entries').add(data);
+
+tx.oncomplete = function(){
+
+loadAll();
+
+};
+
+}
+
+function getEntries(callback){
+
+const tx = db.transaction('entries','readonly');
+
+const store = tx.objectStore('entries');
+
+const req = store.getAll();
+
+req.onsuccess = function(){
+
+callback(req.result);
+
+};
+
+}
+
+document.getElementById('entryForm')
+.addEventListener('submit',function(e){
+
+e.preventDefault();
+
+const amount = Number(document.getElementById('amount').value);
+
+const received = Number(document.getElementById('received').value);
+
+let status = 'Pending';
+
+if(received >= amount){
+status = 'Settled';
+}else if(received > 0){
+status = 'Partial';
+}
+
+const fileInput = document.getElementById('attachment');
+
+const file = fileInput.files[0];
+
+if(file){
+
+const reader = new FileReader();
+
+reader.onload = function(evt){
+
+saveEntry(evt.target.result);
+
+};
+
+reader.readAsDataURL(file);
+
+}else{
+
+saveEntry('');
+
+}
+
+function saveEntry(fileData){
+
+addEntry({
+
+type:document.getElementById('type').value,
+refNo:document.getElementById('refNo').value,
+name:document.getElementById('name').value,
+amount:amount,
+received:received,
+balance:amount - received,
+dueDate:document.getElementById('dueDate').value,
+utr:document.getElementById('utr').value,
+comments:document.getElementById('comments').value,
+attachment:fileData,
+status:status
+
+});
+
+alert('Entry Saved');
+
+document.getElementById('entryForm').reset();
+
+}
+
+});
+
+function dashboard(entries){
+
+document.getElementById('totalReceivable').innerText =
+entries.reduce((a,b)=>a+b.amount,0);
+
+document.getElementById('outstanding').innerText =
+entries.reduce((a,b)=>a+b.balance,0);
+
+document.getElementById('settled').innerText =
+entries.filter(x=>x.status==='Settled').length;
+
+const ctx = document.getElementById('chart');
+
+if(window.chartInstance){
+window.chartInstance.destroy();
+}
+
+window.chartInstance = new Chart(ctx,{
+type:'bar',
+data:{
+labels:['Pending','Partial','Settled'],
+datasets:[{
+label:'Entries',
+data:[
+entries.filter(x=>x.status==='Pending').length,
+entries.filter(x=>x.status==='Partial').length,
+entries.filter(x=>x.status==='Settled').length
+]
+}]
+}
+});
+
+}
+
+function renderTable(entries){
+
+document.getElementById('table').innerHTML = '';
+
+new gridjs.Grid({
+
+columns:[
+'Reference',
+'Name',
+'Amount',
+'Received',
+'Balance',
+'UTR',
+'Due Date',
+'Comments',
+'Status',
+'Attachment',
+'Update'
+],
+
+data:entries.map(function(x){
+
+return [
+
+x.refNo,
+
+x.name,
+
+x.amount,
+
+gridjs.html(
+'<input type="number" value="' +
+(x.received || 0) +
+'" id="received_' + x.id +
+'" style="width:90px;padding:5px;">'
+),
+
+x.balance,
+
+gridjs.html(
+'<input type="text" value="' +
+(x.utr || '') +
+'" id="utr_' + x.id +
+'" style="width:120px;padding:5px;">'
+),
+
+x.dueDate || '',
+
+x.comments || '',
+
+x.status,
+
+x.attachment
+? gridjs.html('<a href="' + x.attachment + '" target="_blank">View File</a>')
+: 'No File',
+
+gridjs.html(
+'<button class="table-btn" onclick="updateEntry(' + x.id + ')">Update</button>'
+)
+
+];
+
+}),
+
+search:true,
+sort:true,
+
+pagination:{
+limit:10
+}
+
+}).render(document.getElementById('table'));
+
+}
+
+function updateEntry(id){
+
+const tx = db.transaction('entries','readwrite');
+
+const store = tx.objectStore('entries');
+
+const req = store.get(id);
+
+req.onsuccess = function(){
+
+const data = req.result;
+
+data.received = Number(
+document.getElementById('received_' + id).value
+);
+
+data.utr =
+document.getElementById('utr_' + id).value;
+
+data.balance = data.amount - data.received;
+
+if(data.received >= data.amount){
+data.status = 'Settled';
+}else if(data.received > 0){
+data.status = 'Partial';
+}else{
+data.status = 'Pending';
+}
+
+store.put(data);
+
+tx.oncomplete = function(){
+
+alert('Entry Updated');
+
+loadAll();
+
+};
+
+};
+
+}
+
+function loadAll(){
+
+getEntries(function(entries){
+
+dashboard(entries);
+renderTable(entries);
+
+});
+
+}
+
+function exportBackup(){
+
+getEntries(function(entries){
+
+const blob = new Blob(
+[JSON.stringify(entries,null,2)],
+{type:'application/json'}
+);
+
+const a = document.createElement('a');
+
+a.href = URL.createObjectURL(blob);
+
+a.download = 'receivable_backup.json';
+
+a.click();
+
+});
+
+}
+
+function importBackup(event){
+
+const file = event.target.files[0];
+
+if(!file) return;
+
+const reader = new FileReader();
+
+reader.onload = function(e){
+
+const imported = JSON.parse(e.target.result);
+
+const tx = db.transaction('entries','readwrite');
+
+const store = tx.objectStore('entries');
+
+imported.forEach(function(item){
+
+delete item.id;
+
+store.add(item);
+
+});
+
+tx.oncomplete = function(){
+
+alert('Backup Restored');
+
+loadAll();
+
+};
+
+};
+
+reader.readAsText(file);
+
+}
+
+function showPage(id){
+
+document.querySelectorAll('section')
+.forEach(function(section){
+
+section.style.display='none';
+
+});
+
+document.getElementById(id).style.display='block';
+
+}
+
+</script>
+
+</body>
+</html>
